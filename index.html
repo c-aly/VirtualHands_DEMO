@@ -1,0 +1,257 @@
+<!-- 
+This is a browser only demo, not the original project which used flask
+for hosting and three.js for the frontend. I converted the project to
+run fully in JavaScript so it could be hosted using github pages. If
+you'd like to see the original project, please check VirtualHands on
+my github (not VirtualHands_DEMO). The core three.js code should be
+mostly the same though.
+-->
+
+
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>VirtualHands — Demo</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{
+      --brand:#4f46e5;
+      --bg:#0b1020;
+      --panel:#111827;
+      --text:#e5e7eb;
+      --muted:#94a3b8;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,Segoe UI,Roboto,Arial,sans-serif}
+    .wrap{display:flex; min-height:100vh; width:100vw; overflow:hidden}
+    #sidebar{
+      width:220px; min-width:220px; background:var(--panel); padding:16px;
+      display:flex; flex-direction:column; gap:14px; border-right:1px solid #1f2937;
+    }
+    .mini-object{ width:75px; height:75px; border-radius:10px; background:#0f172a; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+    #clear{
+      background:#fff; color:var(--brand); border:0; border-radius:10px; padding:.6rem 1rem; font-weight:700; cursor:pointer;
+    }
+    #clear:hover{filter:brightness(.95)}
+    #content{ flex:1; position:relative; }
+    #stage{ position:absolute; inset:0; }
+    #status{ position:absolute; left:12px; bottom:12px; background:rgba(0,0,0,.35); padding:.35rem .6rem; border-radius:8px; font-size:.9rem }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <aside id="sidebar">
+      <div class="mini-object" id="mini-cube"    title="Add cube"></div>
+      <div class="mini-object" id="mini-sphere"  title="Add sphere"></div>
+      <div class="mini-object" id="mini-pyramid" title="Add pyramid"></div>
+      <button id="clear">CLEAR</button>
+      <div style="color:var(--muted); font-size:.9rem">
+        Tip: pinch your thumb & index over a shape to move it.
+      </div>
+    </aside>
+
+    <main id="content">
+      <div id="stage"></div>
+      <div id="status">Loading hand model…</div>
+    </main>
+  </div>
+
+  <script type="module">
+    // imports
+    import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
+    import { FilesetResolver, HandLandmarker }
+      from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.7/vision_bundle.mjs";
+
+    // DOM refs
+    const stageEl   = document.getElementById("stage");
+    const statusEl  = document.getElementById("status");
+    const miniCube  = document.getElementById("mini-cube");
+    const miniSphere= document.getElementById("mini-sphere");
+    const miniPyr   = document.getElementById("mini-pyramid");
+    const clearBtn  = document.getElementById("clear");
+
+    // Three.js scene
+    const renderer = new THREE.WebGLRenderer({ antialias:true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    stageEl.appendChild(renderer.domElement);
+
+    const scene  = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+    camera.position.set(0,0,500);
+
+    // Simple lights
+    scene.add(new THREE.AmbientLight(0xffffff, .9));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.1);
+    dir.position.set(1,2,3); scene.add(dir);
+
+    // Shapes store
+    let shapes = [];
+
+    // Helpers: add shapes
+    function makeSphereMesh(color) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(25, 32, 32),
+        new THREE.MeshStandardMaterial({ color })
+      );
+      shapes.push(mesh); scene.add(mesh); return mesh;
+    }
+    function makePyramidMesh(color) {
+      const mesh = new THREE.Mesh(
+        new THREE.ConeGeometry(25, 50, 4),
+        new THREE.MeshStandardMaterial({ color })
+      );
+      shapes.push(mesh); scene.add(mesh); return mesh;
+    }
+    function makeCubeMesh(color) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(50, 50, 50),
+        new THREE.MeshStandardMaterial({ color })
+      );
+      shapes.push(mesh); scene.add(mesh); return mesh;
+    }
+
+    // Clear all shapes
+    clearBtn.addEventListener("click", () => {
+      for (const s of shapes) scene.remove(s);
+      shapes = [];
+    });
+
+    // Miniature preview generator
+    function createMiniature(geometry, material) {
+      const obj = new THREE.Mesh(geometry, material);
+      obj.scale.set(2,2,2);
+      obj.rotation.y += 1.1;
+      obj.rotation.x -= 0.9;
+
+      const miniScene  = new THREE.Scene();
+      const miniCamera = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
+      miniCamera.position.z = 3;
+      miniScene.add(obj);
+      miniScene.add(new THREE.AmbientLight(0xffffff, .8));
+
+      const miniRenderer = new THREE.WebGLRenderer({ antialias:true });
+      miniRenderer.setSize(75,75);
+      miniRenderer.render(miniScene, miniCamera);
+      return miniRenderer.domElement;
+    }
+
+    // Render mini previews and bind clicks
+    miniCube.appendChild(createMiniature(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial({ color: 0x00ff00 })));
+    miniSphere.appendChild(createMiniature(new THREE.SphereGeometry(0.5,32,32), new THREE.MeshBasicMaterial({ color: 0xff0000 })));
+    miniPyr.appendChild(createMiniature(new THREE.ConeGeometry(0.5,1,4), new THREE.MeshBasicMaterial({ color: 0x0000ff })));
+
+    miniCube.addEventListener("click",  ()=> makeCubeMesh(0x00ff00));
+    miniSphere.addEventListener("click",()=> makeSphereMesh(0xff0000));
+    miniPyr.addEventListener("click",   ()=> makePyramidMesh(0x0000ff));
+
+    // Points for landmarks & line segments for hand skeleton
+    const pointsGeom  = new THREE.BufferGeometry();
+    const pointsMat   = new THREE.PointsMaterial({ color: 0x00ff00, size: 10, sizeAttenuation:false });
+    const points      = new THREE.Points(pointsGeom, pointsMat);
+    scene.add(points);
+
+    const lineGeom = new THREE.BufferGeometry();
+    const lineMat  = new THREE.LineBasicMaterial({ color: 0x4f46e5 });
+    const line     = new THREE.LineSegments(lineGeom, lineMat);
+    scene.add(line);
+
+    // Resize to sidebar-aware content area
+    function resize(){
+      const rect = stageEl.getBoundingClientRect();
+      renderer.setSize(rect.width, rect.height, false);
+      camera.aspect = rect.width / rect.height;
+      camera.updateProjectionMatrix();
+    }
+    addEventListener("resize", resize);
+    // Wait a microtask for layout, then size
+    queueMicrotask(resize);
+
+    // Map normalized [0..1] to screen coords, then to Three coords (MIRRORED X)
+    function updatePoints(data) {
+      const rect = stageEl.getBoundingClientRect();
+      const w = rect.width, h = rect.height;
+
+      const newPoints = data.frame_landmarks.map(p => {
+        // Mirror horizontally: invert X only
+        const x = (1 - p[0]) * w - w / 2;  // MIRROR X (selfie)
+        const y = (1 - p[1]) * h - h / 2;  // flip Y so up is up
+        const z = p[2] * 500;
+        return new THREE.Vector3(x, y, z);
+      });
+      pointsGeom.setFromPoints(newPoints);
+
+      // Build skeleton indices
+      const idx = newPoints;
+      const segs = [
+        idx[0],idx[1], idx[0],idx[5], idx[0],idx[17],
+        idx[5],idx[9], idx[9],idx[13], idx[13],idx[17], // palm
+        idx[1],idx[2], idx[2],idx[3], idx[3],idx[4],   // thumb
+        idx[5],idx[6], idx[6],idx[7], idx[7],idx[8],   // index
+        idx[9],idx[10], idx[10],idx[11], idx[11],idx[12], // middle
+        idx[13],idx[14], idx[14],idx[15], idx[15],idx[16], // ring
+        idx[17],idx[18], idx[18],idx[19], idx[19],idx[20], // pinky
+      ];
+      lineGeom.setFromPoints(segs);
+
+      // Pinch to move nearest shape (distance unaffected by mirroring)
+      const thumb   = data.frame_landmarks[4];
+      const pointer = data.frame_landmarks[8];
+      const pinchDist = Math.abs(thumb[0]-pointer[0]) + Math.abs(thumb[1]-pointer[1]);
+
+      if (pinchDist < 0.10 && shapes.length) {
+        const m = newPoints[8]; // index tip (already mirrored)
+        let best=null, bestErr=Infinity;
+        for (const s of shapes) {
+          const err = Math.abs(m.x - s.position.x) + Math.abs(m.y - s.position.y);
+          if (err < bestErr) { best=s; bestErr=err; }
+        }
+        if (bestErr < 120) best.position.set(m.x, m.y, m.z);
+      }
+    }
+
+    // MediaPipe setup (browser-only)
+    statusEl.textContent = "Loading hand model…";
+    const fileset = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.7/wasm"
+    );
+    const hand = await HandLandmarker.createFromOptions(fileset,{
+      baseOptions:{
+        modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+      },
+      runningMode:"VIDEO",
+      numHands:1
+    });
+    statusEl.textContent = "Starting camera…";
+
+    const video = document.createElement("video");
+    video.autoplay = true; video.playsInline = true; video.muted = true;
+    await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user" }, audio:false })
+      .then(s => { video.srcObject = s; return video.play(); });
+
+    statusEl.textContent = "Show your hand to the camera";
+
+    let last = -1;
+    function animate(){
+      requestAnimationFrame(animate);
+
+      // Hand tracking step
+      if (video.readyState >= 2 && video.currentTime !== last) {
+        last = video.currentTime;
+        const res = hand.detectForVideo(video, performance.now());
+        if (res?.landmarks?.length) {
+          const frame_landmarks = res.landmarks[0].map(p => [p.x,p.y,p.z]);
+          updatePoints({ frame_landmarks });
+          statusEl.textContent = "Tracking hand ✋";
+        } else {
+          statusEl.textContent = "Show your hand to the camera";
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
